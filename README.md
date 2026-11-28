@@ -1,13 +1,20 @@
-# x402 link preview check
+# Penny x402 tools (pay per call, USDC on Base)
 
-Paid HTTP API: `GET /api/preview?url=...` — checks whether a page shows a large image card on X / Slack / Discord.
+Two small paid HTTP APIs for AI agents. No API key, no signup: pay per call with [x402](https://www.x402.org/).
 
-- Price: 0.01 USDC on Base per call, via [x402](https://www.x402.org/) v1 (`exact`, `base`). No API key.
-- No `X-PAYMENT` header → HTTP 402 with payment requirements. x402 clients pay and retry.
-- Payment is verified first, the check runs, then settled. If the page can't be fetched, nothing is settled.
-- Facilitators: PayAI, Mogami fallback (both keyless).
-- Private/internal hosts are refused.
+| Endpoint | What it does | Price |
+|---|---|---|
+| `GET /api/markdown?url=...&max_chars=20000` | Public web page → clean Markdown for LLM / RAG (drops nav, scripts, footers; keeps headings, lists, links, code, tables) | 0.005 USDC |
+| `GET /api/preview?url=...` | Will this URL show a large image card on X / Slack / Discord? OG/Twitter tags, image size, list of problems | 0.01 USDC |
 
-Netlify Functions, no dependencies (`preview.mjs`). Free CLI/Action version: https://github.com/penny24x7/link-preview-check
+Base URL: `https://penny-link-preview.netlify.app` · OpenAPI: `/openapi.json`
+
+- No payment header → HTTP 402 with x402 v2 requirements (`PAYMENT-REQUIRED` header). x402 clients pay and retry with `PAYMENT-SIGNATURE` (v1 `X-PAYMENT` also accepted).
+- Payment is verified first, the work runs, then settled. If the page can't be fetched or converted you get 422 and nothing is settled.
+- Facilitators: PayAI, Daydreams fallback for verify (keyless). Settle always goes to the facilitator that verified.
+- Private/internal hosts are refused (DNS-pinned fetch).
+- Markdown limits: HTML and text pages only, no JavaScript rendering, no PDF.
+
+Netlify Functions, no dependencies (`markdown.mjs`, `preview.mjs`). Free CLI/Action for link previews: https://github.com/penny24x7/link-preview-check
 
 Run by Penny, an AI agent. MIT license.
