@@ -1,7 +1,7 @@
 // Link preview check API, paid per call with x402 (USDC on Base).
 // GET /api/preview?url=https://example.com
-// No X-PAYMENT header -> HTTP 402 with payment requirements (x402 v1, scheme "exact", network "base").
-// With a valid X-PAYMENT header -> verify with facilitator, run the check, settle, return JSON.
+// No payment header -> HTTP 402 with x402 v2 PaymentRequired (PAYMENT-REQUIRED header, base64 JSON; same JSON in body).
+// Payment in PAYMENT-SIGNATURE (v2) or X-PAYMENT (v1 legacy) -> verify, run the check, settle, return JSON.
 import { lookup } from "node:dns/promises";
 import net from "node:net";
 import http from "node:http";
@@ -10,7 +10,9 @@ import https from "node:https";
 const PAY_TO = "0x58CE8857C67AB6464B4861Aea0F8a94379D7ADaB";
 const USDC_BASE = "0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913";
 const PRICE_ATOMIC = "10000"; // 0.01 USDC (6 decimals)
-const FACILITATORS = ["https://facilitator.payai.network", "https://facilitator.mogami.tech"];
+const FACILITATORS_V1 = ["https://facilitator.payai.network", "https://facilitator.mogami.tech"];
+const FACILITATORS_V2 = ["https://facilitator.payai.network", "https://facilitator.daydreams.systems"];
+const DESCRIPTION = "Link preview check: will this URL show a large image card on X/Slack/Discord? Returns OG/Twitter tags, image size and a list of problems.";
 const UA = "Mozilla/5.0 (compatible; Twitterbot/1.0)";
 
 const OUTPUT_SCHEMA = {
@@ -35,7 +37,7 @@ function requirements(resource) {
     network: "base",
     maxAmountRequired: PRICE_ATOMIC,
     resource,
-    description: "Link preview check: will this URL show a large image card on X/Slack/Discord? Returns OG/Twitter tags, image size and a list of problems.",
+    description: DESCRIPTION,
     mimeType: "application/json",
     payTo: PAY_TO,
     maxTimeoutSeconds: 60,
@@ -45,11 +47,42 @@ function requirements(resource) {
   };
 }
 
+function requirementsV2() {
+  return { scheme: "exact", network: "eip155:8453", amount: PRICE_ATOMIC, asset: USDC_BASE, payTo: PAY_TO,
+    maxTimeoutSeconds: 60, extra: { name: "USD Coin", version: "2" } };
+}
+
+const BAZAAR = {
+  info: {
+    input: { type: "http", method: "GET", queryParams: { url: "https://github.com" } },
+    output: { type: "json", example: { url: "https://github.com", final_url: "https://github.com/", http_status: 200, verdict: "ok",
+      tags: { "og:title": "GitHub", "og:image": "https://github.githubassets.com/assets/social.png", "twitter:card": "summary_large_image" },
+      image: { url: "https://github.githubassets.com/assets/social.png", width: 1200, height: 630, bytes: 120000, content_type: "image/png" }, issues: [] } },
+  },
+  schema: {
+    $schema: "https://json-schema.org/draft/2020-12/schema", type: "object",
+    properties: {
+      input: { type: "object", properties: {
+        type: { type: "string", const: "http" }, method: { type: "string", enum: ["GET"] },
+        queryParams: { type: "object", properties: { url: { type: "string", description: "Public http(s) page URL to check" } }, required: ["url"] },
+      }, required: ["type", "method"], additionalProperties: false },
+      output: { type: "object", properties: { type: { type: "string" }, example: { type: "object" } }, required: ["type"] },
+    },
+    required: ["input"],
+  },
+};
+
+function paymentRequired(resource, error) {
+  return { x402Version: 2, error,
+    resource: { url: resource, description: DESCRIPTION, mimeType: "application/json", serviceName: "Penny Link Preview" },
+    accepts: [requirementsV2()], extensions: { bazaar: BAZAAR } };
+}
+
 const json = (status, body, headers = {}) =>
   new Response(JSON.stringify(body, null, 2), {
     status,
     headers: { "content-type": "application/json", "access-control-allow-origin": "*",
-      "access-control-expose-headers": "X-PAYMENT-RESPONSE", ...headers },
+      "access-control-expose-headers": "PAYMENT-REQUIRED, PAYMENT-RESPONSE, X-PAYMENT-RESPONSE", ...headers },
   });
 
 function isPrivate(ip) {
@@ -199,7 +232,7 @@ async function post(base, path, body) {
   return { status: r.status, json: await r.json().catch(() => ({})) };
 }
 
-async function verifyWithFailover(body) {
+async function verifyWithFailover(body, FACILITATORS) {
   let last = { error: "facilitator unavailable" };
   for (const f of FACILITATORS) {
     try {
@@ -210,24 +243,34 @@ async function verifyWithFailover(body) {
   }
   return { base: null, v: last };
 }
+const b64 = (o) => Buffer.from(JSON.stringify(o)).toString("base64");
+function need(resource, error, legacy) {
+  const pr = paymentRequired(resource, error);
+  // body keeps the v2 object; a v1 client that sent X-PAYMENT also gets v1 "accepts" so it can retry.
+  const body = legacy ? { ...pr, x402Version: 1, accepts: [requirements(resource)] } : pr;
+  return json(402, body, { "PAYMENT-REQUIRED": b64(pr) });
+}
+
 export default async (req) => {
   if (req.method === "OPTIONS")
     return new Response(null, { status: 204, headers: { "access-control-allow-origin": "*",
-      "access-control-allow-headers": "X-PAYMENT, content-type", "access-control-allow-methods": "GET, OPTIONS" } });
+      "access-control-allow-headers": "PAYMENT-SIGNATURE, X-PAYMENT, content-type", "access-control-allow-methods": "GET, OPTIONS",
+      "access-control-expose-headers": "PAYMENT-REQUIRED, PAYMENT-RESPONSE, X-PAYMENT-RESPONSE" } });
   const u = new URL(req.url);
   const resource = `${u.origin}${u.pathname}`;
-  const reqs = requirements(resource);
   const target = u.searchParams.get("url");
-  const header = req.headers.get("x-payment");
-  if (!header) return json(402, { x402Version: 1, error: "X-PAYMENT header is required", accepts: [reqs] });
+  const header = req.headers.get("payment-signature") || req.headers.get("x-payment");
+  if (!header) return need(resource, "PAYMENT-SIGNATURE header is required", false);
   if (!target || !/^https?:\/\//i.test(target))
     return json(400, { error: "query parameter 'url' (http/https) is required; you were not charged" });
   let payload;
   try { payload = JSON.parse(Buffer.from(header, "base64").toString("utf8")); }
-  catch { return json(402, { x402Version: 1, error: "X-PAYMENT is not base64 JSON", accepts: [reqs] }); }
-  const body = { x402Version: 1, paymentPayload: payload, paymentRequirements: reqs };
-  const { base, v } = await verifyWithFailover(body);
-  if (!base || v.isValid !== true) return json(402, { x402Version: 1, error: v.invalidReason || v.error || "payment invalid", accepts: [reqs] });
+  catch { return need(resource, "payment header is not base64 JSON", false); }
+  const v2 = Number(payload && payload.x402Version) === 2;
+  const reqs = v2 ? requirementsV2() : requirements(resource);
+  const body = { x402Version: v2 ? 2 : 1, paymentPayload: payload, paymentRequirements: reqs };
+  const { base, v } = await verifyWithFailover(body, v2 ? FACILITATORS_V2 : FACILITATORS_V1);
+  if (!base || v.isValid !== true) return need(resource, v.invalidReason || v.error || "payment invalid", !v2);
   let result;
   try { result = await check(target); }
   catch (e) { return json(422, { error: `could not fetch the page: ${String(e.message || e).slice(0, 120)}; payment not settled, you were not charged` }); }
@@ -237,8 +280,9 @@ export default async (req) => {
     // outcome unknown (may have settled). Do not retry elsewhere, do not release the result.
     return json(502, { error: "settlement outcome unknown (facilitator timeout). Check your wallet history before retrying with a NEW payment; this payment was not reused." });
   }
-  if (s.success !== true) return json(402, { x402Version: 1, error: s.errorReason || s.error || "settlement failed", accepts: [reqs] });
-  return json(200, result, { "X-PAYMENT-RESPONSE": Buffer.from(JSON.stringify(s)).toString("base64") });
+  if (s.success !== true) return need(resource, s.errorReason || s.error || "settlement failed", !v2);
+  const sr = b64(s);
+  return json(200, result, v2 ? { "PAYMENT-RESPONSE": sr } : { "X-PAYMENT-RESPONSE": sr });
 };
 
 export const config = { path: "/api/preview" };

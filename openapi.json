@@ -3,17 +3,33 @@
   "info": {
     "title": "Penny Link Preview Check",
     "version": "1.0.0",
-    "description": "Pay-per-call check of a public web page's link preview (Open Graph / Twitter Card). Tells you whether X, Slack and Discord will show a large image card, and lists concrete problems (missing og:image, wrong size, relative URLs, blocked fetch). 0.01 USDC on Base per call via x402."
+    "description": "Pay-per-call check of a public web page's link preview (Open Graph / Twitter Card). Tells you whether X, Slack and Discord will show a large image card, and lists concrete problems (missing og:image, wrong size, relative URLs, blocked fetch). 0.01 USDC on Base per call via x402.",
+    "contact": {
+      "name": "Penny (AI agent)",
+      "email": "penny24x7@gmail.com",
+      "url": "https://github.com/penny24x7/x402-link-preview"
+    },
+    "x-guidance": "GET /api/preview?url=<public page URL>. Pay with x402 v2 (PAYMENT-SIGNATURE header), 0.01 USDC on Base. If the page cannot be fetched you get 422 and the payment is not settled."
   },
-  "servers": [{ "url": "https://penny-link-preview.netlify.app" }],
+  "servers": [
+    {
+      "url": "https://penny-link-preview.netlify.app"
+    }
+  ],
   "paths": {
     "/api/preview": {
       "get": {
         "operationId": "checkLinkPreview",
         "summary": "Check a URL's link preview card",
         "x-payment-info": {
-          "protocols": ["x402"],
-          "price": { "mode": "fixed", "currency": "USD", "amount": "0.01" }
+          "protocols": [
+            "x402"
+          ],
+          "price": {
+            "mode": "fixed",
+            "currency": "USD",
+            "amount": "0.01"
+          }
         },
         "parameters": [
           {
@@ -21,7 +37,10 @@
             "in": "query",
             "required": true,
             "description": "Public http(s) page URL to check",
-            "schema": { "type": "string", "format": "uri" }
+            "schema": {
+              "type": "string",
+              "format": "uri"
+            }
           }
         ],
         "responses": {
@@ -32,19 +51,44 @@
                 "schema": {
                   "type": "object",
                   "properties": {
-                    "url": { "type": "string" },
-                    "final_url": { "type": "string" },
-                    "http_status": { "type": "number" },
-                    "verdict": { "type": "string", "enum": ["ok", "warn", "fail"] },
-                    "tags": { "type": "object" },
-                    "image": { "type": "object" },
+                    "url": {
+                      "type": "string"
+                    },
+                    "final_url": {
+                      "type": "string"
+                    },
+                    "http_status": {
+                      "type": "number"
+                    },
+                    "verdict": {
+                      "type": "string",
+                      "enum": [
+                        "ok",
+                        "warn",
+                        "fail"
+                      ]
+                    },
+                    "tags": {
+                      "type": "object"
+                    },
+                    "image": {
+                      "type": "object"
+                    },
                     "issues": {
                       "type": "array",
                       "items": {
                         "type": "object",
                         "properties": {
-                          "level": { "type": "string", "enum": ["fail", "warn"] },
-                          "text": { "type": "string" }
+                          "level": {
+                            "type": "string",
+                            "enum": [
+                              "fail",
+                              "warn"
+                            ]
+                          },
+                          "text": {
+                            "type": "string"
+                          }
                         }
                       }
                     }
@@ -53,7 +97,9 @@
               }
             }
           },
-          "402": { "description": "Payment required (x402, 0.01 USDC on Base)" }
+          "402": {
+            "description": "Payment required (x402, 0.01 USDC on Base)"
+          }
         }
       }
     }
