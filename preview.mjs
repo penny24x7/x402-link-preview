@@ -4,6 +4,8 @@
 // With a valid X-PAYMENT header -> verify with facilitator, run the check, settle, return JSON.
 import { lookup } from "node:dns/promises";
 import net from "node:net";
+import http from "node:http";
+import https from "node:https";
 
 const PAY_TO = "0x58CE8857C67AB6464B4861Aea0F8a94379D7ADaB";
 const USDC_BASE = "0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913";
@@ -52,37 +54,60 @@ const json = (status, body, headers = {}) =>
 
 function isPrivate(ip) {
   if (net.isIPv4(ip)) {
-    const [a, b] = ip.split(".").map(Number);
-    return a === 10 || a === 127 || a === 0 || (a === 169 && b === 254) || (a === 172 && b >= 16 && b <= 31) ||
-      (a === 192 && b === 168) || (a === 100 && b >= 64 && b <= 127) || a >= 224;
+    const [a, b, c] = ip.split(".").map(Number);
+    return a === 0 || a === 10 || a === 127 || a >= 224 || (a === 169 && b === 254) || (a === 172 && b >= 16 && b <= 31) ||
+      (a === 192 && b === 168) || (a === 100 && b >= 64 && b <= 127) || (a === 192 && b === 0 && (c === 0 || c === 2)) ||
+      (a === 198 && (b === 18 || b === 19)) || (a === 198 && b === 51 && c === 100) || (a === 203 && b === 0 && c === 113) ||
+      (a === 192 && b === 88 && c === 99);
   }
+  if (!net.isIPv6(ip)) return true;
   const s = ip.toLowerCase();
-  return s === "::1" || s === "::" || s.startsWith("fc") || s.startsWith("fd") || s.startsWith("fe80") ||
-    s.startsWith("::ffff:") && isPrivate(s.slice(7));
+  const m = s.match(/^::ffff:(?:0:)?(\d+\.\d+\.\d+\.\d+)$/);
+  if (m) return isPrivate(m[1]);
+  if (s.startsWith("::ffff:")) return true; // hex-form mapped address: refuse
+  // allow only global unicast 2000::/3, minus documentation/6to4/teredo/NAT64 ranges
+  if (!/^[23]/.test(s)) return true;
+  return s.startsWith("2001:db8") || s.startsWith("2002:") || /^2001:0?:/.test(s) || s.startsWith("2001::") || s.startsWith("64:ff9b");
+}
+
+// Resolve once, refuse private/reserved addresses, then connect to exactly that address
+// (pinned lookup) so a second DNS answer cannot redirect the request (DNS rebinding).
+function rawGet(u, address, family, limit) {
+  const mod = u.protocol === "https:" ? https : http;
+  return new Promise((resolve, reject) => {
+    const req = mod.request(u, {
+      method: "GET",
+      headers: { "user-agent": UA, "accept-encoding": "identity", accept: "*/*" },
+      servername: net.isIP(u.hostname.replace(/^\[|\]$/g, "")) ? undefined : u.hostname,
+      lookup: (_h, opts, cb) => (opts && opts.all) ? cb(null, [{ address, family }]) : cb(null, address, family),
+      timeout: 10000,
+    }, (res) => {
+      const chunks = []; let n = 0;
+      res.on("data", (c) => { if (n < limit) { chunks.push(c); n += c.length; } if (n >= limit) res.destroy(); });
+      const done = () => resolve({ status: res.statusCode, headers: res.headers, body: Buffer.concat(chunks).subarray(0, limit) });
+      res.on("end", done); res.on("close", done); res.on("error", reject);
+    });
+    req.on("timeout", () => req.destroy(new Error("timeout")));
+    req.on("error", reject);
+    req.end();
+  });
 }
 
 async function safeFetch(url, limit, hops = 5) {
+  const deadline = Date.now() + 20000;
   for (let i = 0; i <= hops; i++) {
+    if (Date.now() > deadline) throw new Error("timeout");
     const u = new URL(url);
     if (!/^https?:$/.test(u.protocol)) throw new Error("only http(s) URLs");
+    if (u.username || u.password) throw new Error("credentials in URL not allowed");
     const host = u.hostname.replace(/^\[|\]$/g, "");
-    const addrs = net.isIP(host) ? [{ address: host }] : await lookup(host, { all: true });
+    const addrs = net.isIP(host) ? [{ address: host, family: net.isIP(host) }] : await lookup(host, { all: true, verbatim: true });
     if (!addrs.length || addrs.some((a) => isPrivate(a.address))) throw new Error("private or unresolvable host");
-    const r = await fetch(u, { redirect: "manual", headers: { "user-agent": UA }, signal: AbortSignal.timeout(12000) });
-    if ([301, 302, 303, 307, 308].includes(r.status) && r.headers.get("location")) {
-      url = new URL(r.headers.get("location"), u).toString();
-      continue;
-    }
-    const reader = r.body?.getReader();
-    const chunks = []; let n = 0;
-    while (reader && n < limit) {
-      const { done, value } = await reader.read();
-      if (done) break;
-      chunks.push(value); n += value.length;
-    }
-    reader?.cancel().catch(() => {});
-    return { final: u.toString(), status: r.status, ctype: r.headers.get("content-type") || "",
-      clen: Number(r.headers.get("content-length") || 0), body: Buffer.concat(chunks).subarray(0, limit) };
+    const r = await rawGet(u, addrs[0].address, addrs[0].family, limit);
+    const loc = r.headers.location;
+    if ([301, 302, 303, 307, 308].includes(r.status) && loc) { url = new URL(loc, u).toString(); continue; }
+    return { final: u.toString(), status: r.status, ctype: String(r.headers["content-type"] || ""),
+      clen: Number(r.headers["content-length"] || 0) || r.body.length, body: r.body };
   }
   throw new Error("too many redirects");
 }
@@ -165,20 +190,26 @@ export async function check(url) {
   return { url, final_url: page.final, http_status: page.status, verdict, tags, image, issues };
 }
 
-async function facilitator(path, body) {
-  let last;
-  for (const f of FACILITATORS) {
-    try {
-      const r = await fetch(f + path, { method: "POST", headers: { "content-type": "application/json" },
-        body: JSON.stringify(body), signal: AbortSignal.timeout(20000) });
-      const j = await r.json();
-      if (r.ok) return j;
-      last = j;
-    } catch (e) { last = { error: String(e.message || e) }; }
-  }
-  return last || { error: "facilitator unavailable" };
+// verify: fail over to the next facilitator only when the request clearly failed in transport
+// or with a 5xx. settle: always the SAME facilitator that verified, never a fallback
+// (a timed-out settle may already be on chain; sending it elsewhere is unsafe).
+async function post(base, path, body) {
+  const r = await fetch(base + path, { method: "POST", headers: { "content-type": "application/json" },
+    body: JSON.stringify(body), signal: AbortSignal.timeout(25000) });
+  return { status: r.status, json: await r.json().catch(() => ({})) };
 }
 
+async function verifyWithFailover(body) {
+  let last = { error: "facilitator unavailable" };
+  for (const f of FACILITATORS) {
+    try {
+      const r = await post(f, "/verify", body);
+      if (r.status >= 500) { last = r.json; continue; }
+      return { base: f, v: r.json };
+    } catch (e) { last = { error: String(e.message || e) }; }
+  }
+  return { base: null, v: last };
+}
 export default async (req) => {
   if (req.method === "OPTIONS")
     return new Response(null, { status: 204, headers: { "access-control-allow-origin": "*",
@@ -195,13 +226,18 @@ export default async (req) => {
   try { payload = JSON.parse(Buffer.from(header, "base64").toString("utf8")); }
   catch { return json(402, { x402Version: 1, error: "X-PAYMENT is not base64 JSON", accepts: [reqs] }); }
   const body = { x402Version: 1, paymentPayload: payload, paymentRequirements: reqs };
-  const v = await facilitator("/verify", body);
-  if (!v.isValid) return json(402, { x402Version: 1, error: v.invalidReason || v.error || "payment invalid", accepts: [reqs] });
+  const { base, v } = await verifyWithFailover(body);
+  if (!base || v.isValid !== true) return json(402, { x402Version: 1, error: v.invalidReason || v.error || "payment invalid", accepts: [reqs] });
   let result;
   try { result = await check(target); }
   catch (e) { return json(422, { error: `could not fetch the page: ${String(e.message || e).slice(0, 120)}; payment not settled, you were not charged` }); }
-  const s = await facilitator("/settle", body);
-  if (!s.success) return json(402, { x402Version: 1, error: s.errorReason || s.error || "settlement failed", accepts: [reqs] });
+  let s;
+  try { s = (await post(base, "/settle", body)).json; }
+  catch (e) {
+    // outcome unknown (may have settled). Do not retry elsewhere, do not release the result.
+    return json(502, { error: "settlement outcome unknown (facilitator timeout). Check your wallet history before retrying with a NEW payment; this payment was not reused." });
+  }
+  if (s.success !== true) return json(402, { x402Version: 1, error: s.errorReason || s.error || "settlement failed", accepts: [reqs] });
   return json(200, result, { "X-PAYMENT-RESPONSE": Buffer.from(JSON.stringify(s)).toString("base64") });
 };
 
