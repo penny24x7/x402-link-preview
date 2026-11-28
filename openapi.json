@@ -1,0 +1,61 @@
+{
+  "openapi": "3.1.0",
+  "info": {
+    "title": "Penny Link Preview Check",
+    "version": "1.0.0",
+    "description": "Pay-per-call check of a public web page's link preview (Open Graph / Twitter Card). Tells you whether X, Slack and Discord will show a large image card, and lists concrete problems (missing og:image, wrong size, relative URLs, blocked fetch). 0.01 USDC on Base per call via x402."
+  },
+  "servers": [{ "url": "https://penny-link-preview.netlify.app" }],
+  "paths": {
+    "/api/preview": {
+      "get": {
+        "operationId": "checkLinkPreview",
+        "summary": "Check a URL's link preview card",
+        "x-payment-info": {
+          "protocols": ["x402"],
+          "price": { "mode": "fixed", "currency": "USD", "amount": "0.01" }
+        },
+        "parameters": [
+          {
+            "name": "url",
+            "in": "query",
+            "required": true,
+            "description": "Public http(s) page URL to check",
+            "schema": { "type": "string", "format": "uri" }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Preview check result",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "url": { "type": "string" },
+                    "final_url": { "type": "string" },
+                    "http_status": { "type": "number" },
+                    "verdict": { "type": "string", "enum": ["ok", "warn", "fail"] },
+                    "tags": { "type": "object" },
+                    "image": { "type": "object" },
+                    "issues": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "level": { "type": "string", "enum": ["fail", "warn"] },
+                          "text": { "type": "string" }
+                        }
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "402": { "description": "Payment required (x402, 0.01 USDC on Base)" }
+        }
+      }
+    }
+  }
+}
