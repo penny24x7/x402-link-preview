@@ -252,7 +252,7 @@ export default async (req) => {
       "access-control-allow-headers": "PAYMENT-SIGNATURE, X-PAYMENT, content-type", "access-control-allow-methods": "GET, OPTIONS",
       "access-control-expose-headers": "PAYMENT-REQUIRED, PAYMENT-RESPONSE, X-PAYMENT-RESPONSE" } });
   const u = new URL(req.url);
-  const resource = `${u.origin}${u.pathname}`;
+  const resource = `${u.origin}${u.pathname}${u.search}`; // exact request URL (query included), price does not depend on it
   const target = u.searchParams.get("url");
   const mc = Math.min(100000, Math.max(500, Number(u.searchParams.get("max_chars")) || 20000));
   const header = req.headers.get("payment-signature") || req.headers.get("x-payment");
