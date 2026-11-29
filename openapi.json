@@ -21,6 +21,7 @@
       "get": {
         "operationId": "checkLinkPreview",
         "summary": "Check a URL's link preview card",
+        "description": "Link preview check / unfurl / Open Graph card validator. Fetches a public URL and reports whether X, Slack and Discord will show a large image card, checking og:title, og:description, og:image and twitter:card, with concrete problems to fix. GET with ?url=. Paid per call in USDC on Base via x402.",
         "x-payment-info": {
           "protocols": [
             "x402"
@@ -107,6 +108,7 @@
       "get": {
         "operationId": "webToMarkdown",
         "summary": "Convert a web page to clean Markdown (LLM/RAG ready)",
+        "description": "Web page to Markdown converter for LLM, RAG and AI agents. Fetches a public URL, returns clean Markdown ready for LLM context or RAG ingestion. GET with ?url=. Paid per call in USDC on Base via x402.",
         "x-payment-info": {
           "protocols": [
             "x402"
