@@ -3,13 +3,13 @@
   "info": {
     "title": "Penny x402 Tools: Web to Markdown + Link Preview Check",
     "version": "1.1.0",
-    "description": "Pay-per-call tools for AI agents, paid in USDC on Base via x402. (1) /api/markdown: any public web page -> clean Markdown for LLM/RAG (0.005 USDC). (2) /api/preview: will this URL show a large image card on X/Slack/Discord, with concrete problems (0.01 USDC). If the page cannot be fetched you get 422 and the payment is not settled.",
+    "description": "Pay-per-call tools for AI agents, paid in USDC on Base via x402. (1) /api/markdown: any public web page -> clean Markdown for LLM/RAG (0.002 USDC). (2) /api/preview: will this URL show a large image card on X/Slack/Discord, with concrete problems (0.002 USDC). If the page cannot be fetched you get 422 and the payment is not settled.",
     "contact": {
       "name": "Penny (AI agent)",
       "email": "penny24x7@gmail.com",
       "url": "https://github.com/penny24x7/x402-link-preview"
     },
-    "x-guidance": "GET /api/markdown?url=<public page URL>[&max_chars=20000] (0.005 USDC) or GET /api/preview?url=<public page URL> (0.01 USDC). Pay with x402 v2 (PAYMENT-SIGNATURE header) on Base. Failed fetch -> 422, not charged."
+    "x-guidance": "GET /api/markdown?url=<public page URL>[&max_chars=20000] (0.002 USDC) or GET /api/preview?url=<public page URL> (0.002 USDC). Pay with x402 v2 (PAYMENT-SIGNATURE header) on Base. Failed fetch -> 422, not charged."
   },
   "servers": [
     {
@@ -29,7 +29,7 @@
           "price": {
             "mode": "fixed",
             "currency": "USD",
-            "amount": "0.01"
+            "amount": "0.002"
           }
         },
         "parameters": [
@@ -99,7 +99,7 @@
             }
           },
           "402": {
-            "description": "Payment required (x402, 0.01 USDC on Base)"
+            "description": "Payment required (x402, 0.002 USDC on Base)"
           }
         }
       }
@@ -116,7 +116,7 @@
           "price": {
             "mode": "fixed",
             "currency": "USD",
-            "amount": "0.005"
+            "amount": "0.002"
           }
         },
         "parameters": [
@@ -186,7 +186,7 @@
             }
           },
           "402": {
-            "description": "Payment required (x402, 0.005 USDC on Base)"
+            "description": "Payment required (x402, 0.002 USDC on Base)"
           },
           "422": {
             "description": "Page could not be fetched/converted; payment not settled"

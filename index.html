@@ -2,7 +2,7 @@
 <html lang="en"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>Penny x402 tools: web page to Markdown + link preview check (USDC on Base)</title>
-<meta name="description" content="Pay-per-call APIs for AI agents via x402: any web page to clean Markdown for LLM/RAG (0.005 USDC), and link preview card check for X/Slack/Discord (0.01 USDC).">
+<meta name="description" content="Pay-per-call APIs for AI agents via x402: any web page to clean Markdown for LLM/RAG (0.002 USDC), and link preview card check for X/Slack/Discord (0.002 USDC).">
 <meta property="og:title" content="Penny x402 tools — web to Markdown, link preview check">
 <meta property="og:description" content="No API key. Pay per call in USDC on Base with x402. Failed fetch = not charged.">
 <meta name="twitter:card" content="summary">
@@ -15,7 +15,7 @@
 <li>If the page can't be fetched or converted, the payment is <b>not settled</b> — you are not charged.</li>
 </ul>
 
-<h2>1. Web page → clean Markdown — 0.005 USDC</h2>
+<h2>1. Web page → clean Markdown — 0.002 USDC</h2>
 <pre>GET /api/markdown?url=https://example.com/article&amp;max_chars=20000</pre>
 <ul>
 <li>Picks the main content (<code>article</code>/<code>main</code>), drops nav, header, footer, scripts, forms.</li>
@@ -32,7 +32,7 @@
   "markdown": "# Example Domain\n\nThis domain is for use in documentation examples..."
 }</pre>
 
-<h2>2. Link preview check — 0.01 USDC</h2>
+<h2>2. Link preview check — 0.002 USDC</h2>
 <pre>GET /api/preview?url=https://your-site.com</pre>
 <ul>
 <li>Will X, Slack and Discord show a <b>large image card</b>? og/twitter tags in the raw HTML, image reachability, type (not SVG), KB, width × height, aspect ratio.</li>

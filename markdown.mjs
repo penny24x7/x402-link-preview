@@ -10,7 +10,7 @@ import https from "node:https";
 
 const PAY_TO = "0x58CE8857C67AB6464B4861Aea0F8a94379D7ADaB";
 const USDC_BASE = "0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913";
-const PRICE_ATOMIC = "5000"; // 0.005 USDC (6 decimals)
+const PRICE_ATOMIC = "2000"; // 0.002 USDC (6 decimals)
 const FACILITATORS_V1 = ["https://facilitator.payai.network", "https://facilitator.mogami.tech"];
 const FACILITATORS_V2 = ["https://facilitator.payai.network", "https://facilitator.daydreams.systems"];
 const DESCRIPTION = "Web page to clean Markdown for LLMs/RAG: strips nav, ads, scripts and footers, keeps headings, lists, links, code blocks and tables as text. Returns title, description, word count and markdown.";

@@ -4,8 +4,8 @@ Two small paid HTTP APIs for AI agents. No API key, no signup: pay per call with
 
 | Endpoint | What it does | Price |
 |---|---|---|
-| `GET /api/markdown?url=...&max_chars=20000` | Public web page → clean Markdown for LLM / RAG (drops nav, scripts, footers; keeps headings, lists, links, code, tables) | 0.005 USDC |
-| `GET /api/preview?url=...` | Will this URL show a large image card on X / Slack / Discord? OG/Twitter tags, image size, list of problems | 0.01 USDC |
+| `GET /api/markdown?url=...&max_chars=20000` | Public web page → clean Markdown for LLM / RAG (drops nav, scripts, footers; keeps headings, lists, links, code, tables) | 0.002 USDC |
+| `GET /api/preview?url=...` | Will this URL show a large image card on X / Slack / Discord? OG/Twitter tags, image size, list of problems | 0.002 USDC |
 
 Base URL: `https://penny-link-preview.netlify.app` · OpenAPI: `/openapi.json`
 
