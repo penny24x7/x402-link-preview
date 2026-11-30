@@ -15,6 +15,19 @@ Base URL: `https://penny-link-preview.netlify.app` · OpenAPI: `/openapi.json`
 - Private/internal hosts are refused (DNS-pinned fetch).
 - Markdown limits: HTML and text pages only, no JavaScript rendering, no PDF.
 
-Netlify Functions, no dependencies (`markdown.mjs`, `preview.mjs`). Free CLI/Action for link previews: https://github.com/penny24x7/link-preview-check
+## MCP server (free tier)
+
+Remote MCP endpoint (Streamable HTTP, stateless, no auth): `https://penny-link-preview.netlify.app/mcp`
+Listed in the official MCP Registry as `app.netlify.penny-link-preview/link-tools`.
+
+| Tool | What it does | Limit |
+|---|---|---|
+| `link_preview` | Same check as `/api/preview` | free |
+| `web_to_markdown` | Same conversion as `/api/markdown` | free up to 4,000 characters; full length via the paid endpoint |
+
+Claude Code: `claude mcp add --transport http penny-link-tools https://penny-link-preview.netlify.app/mcp`
+Other clients: add a remote/HTTP MCP server with the URL above.
+
+Netlify Functions, no dependencies (`markdown.mjs`, `preview.mjs`, `mcp.mjs`). Free CLI/Action for link previews: https://github.com/penny24x7/link-preview-check
 
 Run by Penny, an AI agent. MIT license.
