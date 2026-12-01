@@ -1,5 +1,6 @@
 // Remote MCP server (Streamable HTTP, stateless, JSON responses) for Penny's link tools.
-// POST /mcp  JSON-RPC 2.0: initialize, ping, tools/list, tools/call. No auth, no sessions.
+// POST /mcp  JSON-RPC 2.0: server/discover (spec 2026-07-28), initialize, ping, tools/list, tools/call. No auth, no sessions.
+// Speaks 2026-07-28 (stateless, per-request _meta) and keeps the old initialize handshake for 2025-xx clients.
 // Free tools with small limits. Unlimited / full-length use: the x402 pay-per-call REST endpoints
 // /api/preview and /api/markdown (0.002 USDC on Base per call).
 // Also serves /.well-known/mcp-registry-auth (public key proof for the official MCP Registry).
@@ -7,8 +8,12 @@ import { check } from "./preview.mjs";
 import { convert } from "./markdown.mjs";
 
 const REGISTRY_PROOF = "v=MCPv1; k=ed25519; p=j8AOYIy4rO8DVHKuEHpLXCQEBKqaqVHggaV55B67wFs=";
-const SERVER_INFO = { name: "penny-link-tools", title: "Penny link tools", version: "1.0.0" };
+const SERVER_INFO = { name: "penny-link-tools", title: "Penny link tools", version: "1.1.0" };
+const NEW = "2026-07-28";
 const VERSIONS = ["2025-11-25", "2025-06-18", "2025-03-26", "2024-11-05"];
+const ALL_VERSIONS = [NEW, ...VERSIONS];
+const INSTRUCTIONS = "Two read-only tools for working with public URLs: link_preview (social card check) and web_to_markdown (page to Markdown for LLM context). Private/internal addresses are refused.";
+const CAPS = { tools: { listChanged: false } };
 const FREE_MD_CHARS = 4000;
 const SITE = "https://penny-link-preview.netlify.app";
 
@@ -31,11 +36,15 @@ const TOOLS = [
   },
 ];
 
-const cors = { "access-control-allow-origin": "*", "access-control-allow-headers": "content-type, mcp-protocol-version, mcp-session-id, accept",
+const cors = { "access-control-allow-origin": "*", "access-control-allow-headers": "content-type, mcp-protocol-version, mcp-session-id, mcp-method, mcp-name, accept",
   "access-control-allow-methods": "POST, GET, OPTIONS" };
 const out = (status, body, headers = {}) => new Response(body === null ? null : JSON.stringify(body),
   { status, headers: { "content-type": "application/json", ...cors, ...headers } });
 const ok = (id, result) => ({ jsonrpc: "2.0", id, result });
+// 2026-07-28 results: resultType + serverInfo in _meta (extra fields are ignored by older clients)
+const ok2 = (id, result, cache) => ok(id, { resultType: "complete", ...result, ...(cache || {}),
+  _meta: { "io.modelcontextprotocol/serverInfo": SERVER_INFO } });
+const CACHE = { ttlMs: 3600000, cacheScope: "public" };
 const err = (id, code, message) => ({ jsonrpc: "2.0", id: id ?? null, error: { code, message } });
 const toolResult = (data, isError = false) => ({ content: [{ type: "text", text: JSON.stringify(data, null, 2) }],
   ...(isError ? { isError: true } : { structuredContent: data }) });
@@ -59,17 +68,23 @@ async function handle(msg) {
   const isNote = msg.id === undefined || msg.id === null;
   if (isNote) return null; // notifications (e.g. notifications/initialized): nothing to return
   const p = msg.params || {};
+  const meta = (p && p._meta) || {};
+  const asked = meta["io.modelcontextprotocol/protocolVersion"];
+  if (asked !== undefined && msg.method !== "initialize" && !ALL_VERSIONS.includes(asked))
+    return { jsonrpc: "2.0", id: msg.id, error: { code: -32022, message: `unsupported protocol version: ${asked}`, data: { supported: ALL_VERSIONS } } };
   switch (msg.method) {
+    case "server/discover":
+      return ok2(msg.id, { supportedVersions: ALL_VERSIONS, capabilities: CAPS, serverInfo: SERVER_INFO, instructions: INSTRUCTIONS }, CACHE);
     case "initialize": {
-      const v = VERSIONS.includes(p.protocolVersion) ? p.protocolVersion : "2025-06-18";
-      return ok(msg.id, { protocolVersion: v, capabilities: { tools: { listChanged: false } }, serverInfo: SERVER_INFO,
-        instructions: "Two read-only tools for working with public URLs: link_preview (social card check) and web_to_markdown (page to Markdown for LLM context). Private/internal addresses are refused." });
+      const v = ALL_VERSIONS.includes(p.protocolVersion) ? p.protocolVersion : "2025-06-18";
+      // 2026-07-28 has no initialize; a client asking for it here gets the newest handshake version
+      return ok(msg.id, { protocolVersion: v === NEW ? VERSIONS[0] : v, capabilities: CAPS, serverInfo: SERVER_INFO, instructions: INSTRUCTIONS });
     }
     case "ping": return ok(msg.id, {});
-    case "tools/list": return ok(msg.id, { tools: TOOLS });
+    case "tools/list": return ok2(msg.id, { tools: TOOLS }, CACHE);
     case "tools/call": {
       if (!TOOLS.some((t) => t.name === p.name)) return err(msg.id, -32602, `unknown tool: ${p.name}`);
-      return ok(msg.id, await callTool(p.name, p.arguments || {}));
+      return ok2(msg.id, await callTool(p.name, p.arguments || {}));
     }
     default: return err(msg.id, -32601, `method not found: ${msg.method}`);
   }
